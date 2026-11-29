@@ -13,12 +13,31 @@
   <link rel="stylesheet" href="/admin/admin.css" />
 </head>
 <body>
+  <!-- The only thing shown until GitHub confirms the token can write to the repo. -->
+  <main id="gate" class="gate">
+    <div class="gate-card">
+      <img src="/assets/logo.svg" alt="" width="64" height="64" />
+      <h1>Xác nhận token</h1>
+      <form id="gate-form" class="form">
+        <label>GitHub personal access token<input id="gate-token" type="password" autocomplete="off" spellcheck="false" required autofocus /></label>
+        <label class="check"><input id="gate-remember" type="checkbox" /> Ghi nhớ trên trình duyệt này</label>
+        <p id="gate-msg" class="gate-msg" role="alert" hidden></p>
+        <button id="gate-submit" class="btn btn-primary" type="submit">Xác nhận</button>
+      </form>
+      <noscript>Trang này cần JavaScript.</noscript>
+    </div>
+  </main>
+
+  <!-- Admin UI: inert until admin.js clones it after a successful check. -->
+  <template id="app-template">
+  <div id="app">
   <header class="nav">
     <div class="wrap nav-inner">
       <a href="/" class="brand"><img src="/assets/logo.svg" alt="" width="36" height="36" /><span>Admin</span></a>
       <div class="bar">
         <span id="status" class="status"></span>
         <button id="publish" class="btn btn-primary" disabled>Publish</button>
+        <button id="logout" class="btn btn-ghost" type="button">Đăng xuất</button>
       </div>
     </div>
   </header>
@@ -30,7 +49,6 @@
       <button role="tab" data-tab="games" aria-selected="true">Games</button>
       <button role="tab" data-tab="studio" aria-selected="false">Studio</button>
       <button role="tab" data-tab="ads" aria-selected="false">app-ads.txt</button>
-      <button role="tab" data-tab="settings" aria-selected="false">Kết nối GitHub</button>
     </nav>
 
     <section data-panel="games">
@@ -59,32 +77,6 @@
       <ul id="ads-check" class="checks"></ul>
     </section>
 
-    <section data-panel="settings" hidden>
-      <h2>Kết nối GitHub</h2>
-      <form id="settings-form" class="form">
-        <div class="row-2">
-          <label>Owner<input name="owner" required /></label>
-          <label>Repo<input name="repo" required /></label>
-        </div>
-        <label>Branch<input name="branch" required /></label>
-        <label>Personal access token<input name="token" type="password" autocomplete="off" required /></label>
-        <label class="check"><input name="remember" type="checkbox" /> Ghi nhớ token trên trình duyệt này</label>
-        <div class="form-actions">
-          <button class="btn btn-primary" type="submit">Kết nối</button>
-          <button class="btn btn-ghost" type="button" id="disconnect">Ngắt kết nối</button>
-        </div>
-      </form>
-      <details class="help" open>
-        <summary>Cách tạo token</summary>
-        <ol>
-          <li>Mở <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Fine-grained tokens → Generate new token</a>.</li>
-          <li><strong>Repository access:</strong> Only select repositories → chọn repo của site này.</li>
-          <li><strong>Permissions → Repository permissions → Contents:</strong> Read and write.</li>
-          <li>Tạo token, copy và dán vào ô trên. Không chia sẻ token cho ai.</li>
-        </ol>
-        <p class="muted">Token chỉ được gửi tới api.github.com. Nếu không tick "Ghi nhớ", token sẽ mất khi đóng tab.</p>
-      </details>
-    </section>
   </main>
 
   <dialog id="game-dialog">
@@ -111,6 +103,8 @@
       </div>
     </form>
   </dialog>
+  </div>
+  </template>
 
   <script src="/admin/admin.js"></script>
 </body>

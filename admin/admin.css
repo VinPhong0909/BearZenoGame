@@ -1,4 +1,20 @@
+[hidden] { display: none !important; }
+
+.gate { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; }
+.gate-card {
+  width: min(420px, 100%); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 24px; padding: 32px 24px; box-shadow: var(--shadow);
+}
+.gate-card > img { margin: 0 auto 12px; }
+.gate-card h1 { font-size: 1.8rem; text-align: center; margin-bottom: 20px; }
+.gate-msg { margin: 0; font-size: .92rem; color: var(--muted); }
+.gate-msg.err { color: #d94a4a; }
+.gate-msg a { color: inherit; }
+.gate-msg ol { margin: 6px 0 0; padding-left: 20px; }
+.gate-msg li { margin-bottom: 4px; }
+
 button.btn { font: inherit; font-weight: 700; cursor: pointer; }
+button.btn-ghost { color: var(--text); }
 button.btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
 .muted { color: var(--muted); }
 code { background: var(--bg-alt); padding: 2px 6px; border-radius: 6px; font-size: .88em; word-break: break-all; }
@@ -69,9 +85,6 @@ textarea.code { font-family: ui-monospace, Consolas, monospace; font-size: .9rem
 .checks .bad { color: #d94a4a; }
 .checks .good { color: #3aa76d; }
 
-.help { margin-top: 28px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px 20px; }
-.help summary { font-weight: 800; cursor: pointer; }
-
 dialog {
   width: min(560px, 100% - 32px); border: 1px solid var(--border); border-radius: 20px;
   background: var(--surface); color: var(--text); padding: 24px; box-shadow: var(--shadow);
@@ -84,4 +97,6 @@ dialog h2 { margin: 0; font-size: 1.5rem; }
   .game-row { flex-wrap: wrap; }
   .actions { width: 100%; justify-content: flex-start; }
   .status { display: none; }
+  .bar { gap: 8px; }
+  .bar .btn { padding: 8px 14px; font-size: .9rem; }
 }

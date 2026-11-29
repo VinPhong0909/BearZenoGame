@@ -4,21 +4,31 @@
   const esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-  const CFG_KEY = "bz-admin-config";
+  // Fixed on purpose: the token must have write access to THIS repo to get in.
+  // If the repo was transferred, GitHub redirects and verifyToken() switches to the new owner.
+  const REPO = { owner: "VinPhong09", repo: "BearZenoGame", branch: "main" };
+  let repoPath = `${REPO.owner}/${REPO.repo}`;
   const TOKEN_KEY = "bz-admin-token";
   const ADMOB_TAG = "f08c47fec0942fa0";
   const TOKEN_PERMISSION_HELP =
-    'token chưa có quyền ghi vào repo. Mở <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">GitHub → Fine-grained tokens</a>, ' +
-    "chọn token → <strong>Edit</strong>: Repository access phải gồm repo này, và Repository permissions → <strong>Contents: Read and write</strong> → Update.";
+    'token đọc được repo nhưng chưa có quyền ghi. Mở <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">GitHub → Fine-grained tokens</a>, ' +
+    "chọn token → <strong>Edit</strong>: Repository access phải gồm repo này, và Repository permissions → <strong>Contents: Read and write</strong> → Update. " +
+    "Với repo của organization, thay đổi quyền có thể phải chờ owner duyệt lại.";
+  const TOKEN_ACCESS_HELP =
+    "token không thấy repo này. Nếu repo private thuộc organization, kiểm tra: " +
+    "<ol><li><strong>Resource owner</strong> của token phải là organization, không phải tài khoản cá nhân " +
+    '(<a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">tạo token mới</a> nếu đang chọn sai).</li>' +
+    "<li><strong>Repository access</strong> phải gồm repo này.</li>" +
+    "<li>Token không ở trạng thái <strong>Pending</strong>: owner duyệt tại Organization → Settings → Personal access tokens → Pending requests.</li>" +
+    "<li>Tài khoản của bạn có quyền <strong>Write</strong> trở lên với repo.</li></ol>";
 
   const state = {
     data: { studio: {}, games: [] },
     ads: "",
     sha: {},
     pendingIcons: new Map(), // repo path -> dataURL, waiting to be uploaded
-    iconPreview: new Map(), // repo path -> dataURL, so freshly uploaded icons show before Pages redeploys
+    iconPreview: new Map(), // repo path -> dataURL, so freshly uploaded icons show before the site redeploys
     dirty: new Set(), // "games" | "ads"
-    connected: false,
     busy: false,
     editing: -1,
     dialogIcon: null,
@@ -31,29 +41,16 @@
     del(area, k) { try { area.removeItem(k); } catch {} },
   };
 
-  function guessRepo() {
-    const h = location.hostname;
-    if (h.endsWith(".github.io")) {
-      const owner = h.split(".")[0];
-      const seg = location.pathname.split("/").filter(Boolean);
-      const repo = seg.length > 1 && seg[0] !== "admin" ? seg[0] : `${owner}.github.io`;
-      return { owner, repo };
-    }
-    return { owner: "VinPhong09", repo: "BearZenoGame" };
-  }
+  let token = "";
 
-  let cfg = (() => {
-    let saved = {};
-    try { saved = JSON.parse(store.get(localStorage, CFG_KEY)) || {}; } catch {}
-    const token = store.get(localStorage, TOKEN_KEY) || store.get(sessionStorage, TOKEN_KEY) || "";
-    return { ...guessRepo(), branch: "main", ...saved, token, remember: !!store.get(localStorage, TOKEN_KEY) };
-  })();
-
-  function saveCfg() {
-    store.set(localStorage, CFG_KEY, JSON.stringify({ owner: cfg.owner, repo: cfg.repo, branch: cfg.branch }));
+  const savedToken = () => store.get(localStorage, TOKEN_KEY) || store.get(sessionStorage, TOKEN_KEY) || "";
+  function forgetToken() {
     store.del(localStorage, TOKEN_KEY);
     store.del(sessionStorage, TOKEN_KEY);
-    if (cfg.token) store.set(cfg.remember ? localStorage : sessionStorage, TOKEN_KEY, cfg.token);
+  }
+  function saveToken(remember) {
+    forgetToken();
+    store.set(remember ? localStorage : sessionStorage, TOKEN_KEY, token);
   }
 
   // ---------- GitHub API ----------
@@ -67,12 +64,12 @@
   const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 
   async function gh(path, opts = {}) {
-    const res = await fetch(`https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}${path}`, {
+    const res = await fetch(`https://api.github.com/repos/${repoPath}${path}`, {
       ...opts,
       cache: "no-store",
       headers: {
         Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${cfg.token}`,
+        Authorization: `Bearer ${token}`,
         "X-GitHub-Api-Version": "2022-11-28",
         ...(opts.body ? { "Content-Type": "application/json" } : {}),
       },
@@ -88,7 +85,7 @@
 
   async function getFile(p) {
     try {
-      const j = await gh(`/contents/${encPath(p)}?ref=${encodeURIComponent(cfg.branch)}`);
+      const j = await gh(`/contents/${encPath(p)}?ref=${REPO.branch}`);
       return { sha: j.sha, text: b64dec(j.content) };
     } catch (e) {
       if (e.status === 404) return null;
@@ -99,9 +96,115 @@
   const putFile = (p, base64, message, sha) =>
     gh(`/contents/${encPath(p)}`, {
       method: "PUT",
-      body: JSON.stringify({ message, content: base64, branch: cfg.branch, ...(sha ? { sha } : {}) }),
+      body: JSON.stringify({ message, content: base64, branch: REPO.branch, ...(sha ? { sha } : {}) }),
     });
 
+  // ---------- Token check ----------
+  const isRateLimit = (e) => e.status === 429 || (e.status === 403 && /rate limit/i.test(e.message));
+
+  async function verifyToken() {
+    repoPath = `${REPO.owner}/${REPO.repo}`;
+    const repo = await gh("");
+    // After a transfer the GET above was redirected. Use the new path from here on, because
+    // redirects are not safe to rely on for writes (a 301 can turn a POST into a GET).
+    if (repo.full_name) repoPath = repo.full_name;
+    const denied = () => Object.assign(new Error("no write access"), { status: 403 });
+    if (!repo.permissions || !repo.permissions.push) throw denied();
+    // On a public repo any token can read, and `permissions` reflects the account, not the token.
+    // Creating an unreferenced git blob (no commit) proves the token itself can write.
+    try {
+      await gh("/git/blobs", { method: "POST", body: JSON.stringify({ content: "admin token check", encoding: "utf-8" }) });
+    } catch (e) {
+      throw e.status === 404 ? denied() : e; // classic tokens without scope get 404 here
+    }
+  }
+
+  async function fetchRemote() {
+    const [json, ads] = await Promise.all([getFile("games.json"), getFile("app-ads.txt")]);
+    let parsed = null;
+    if (json) {
+      try { parsed = JSON.parse(json.text); } catch { throw new Error("games.json trên GitHub không phải JSON hợp lệ."); }
+    }
+    return { parsed, ads: ads ? ads.text : "", sha: { json: json && json.sha, ads: ads && ads.sha } };
+  }
+
+  // Organization policies (SSO, forbidden or too long-lived tokens) are only explained in GitHub's own message.
+  const githubSays = (e) =>
+    e.message && e.message !== "no write access" ? `<br><small>GitHub: ${esc(e.message)}</small>` : "";
+
+  const isOrgPolicy = (e) => e.status === 403 && /forbids access|SAML|SSO/i.test(e.message);
+
+  function explain(e) {
+    if (isRateLimit(e)) return "GitHub đang giới hạn số lần gọi. Hãy thử lại sau ít phút.";
+    if (e.status === 401) return "Token không hợp lệ hoặc đã hết hạn.";
+    if (isOrgPolicy(e)) return `Organization đang chặn token này theo chính sách của họ. Owner cần cho phép loại token này, hoặc tạo token đúng yêu cầu.${githubSays(e)}`;
+    if (e.status === 403) return `Không được phép: ${TOKEN_PERMISSION_HELP}${githubSays(e)}`;
+    if (e.status === 404) return `Không truy cập được: ${TOKEN_ACCESS_HELP}`;
+    if (!e.status && e instanceof TypeError) return "Không kết nối được tới GitHub. Kiểm tra mạng rồi thử lại.";
+    return esc(e.message);
+  }
+
+  // ---------- Gate ----------
+  const gate = $("#gate");
+  const gateInput = $("#gate-token");
+  let app = null; // set once the admin UI is mounted
+
+  function gateMessage(html, isError) {
+    const el = $("#gate-msg");
+    el.className = isError ? "gate-msg err" : "gate-msg";
+    el.innerHTML = html;
+    el.hidden = !html;
+  }
+  function gateBusy(on) {
+    $("#gate-submit").disabled = gateInput.disabled = $("#gate-remember").disabled = on;
+  }
+
+  async function unlock(candidate, remember) {
+    gateBusy(true);
+    gateMessage("Đang xác nhận với GitHub…", false);
+    token = candidate;
+    try {
+      await verifyToken();
+      // When re-confirming an expired token mid-session, keep the unpublished edits.
+      const remote = app ? null : await fetchRemote();
+      saveToken(remember);
+      gateInput.value = "";
+      gateMessage("", false);
+      if (!app) {
+        document.body.append($("#app-template").content.cloneNode(true));
+        app = mountApp();
+        app.setData(remote);
+      }
+      $("#app").hidden = false;
+      gate.hidden = true;
+    } catch (e) {
+      token = "";
+      // Drop tokens GitHub rejected; keep them when it was only a network/rate-limit problem.
+      if ([401, 403, 404].includes(e.status) && !isRateLimit(e)) forgetToken();
+      gateMessage(explain(e), true);
+    } finally {
+      gateBusy(false);
+      if (!gate.hidden) gateInput.focus();
+    }
+  }
+
+  function relock(html) {
+    token = "";
+    forgetToken();
+    $("#app").hidden = true;
+    gate.hidden = false;
+    gateMessage(html, true);
+    gateInput.focus();
+  }
+
+  $("#gate-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const t = gateInput.value.trim();
+    if (t) unlock(t, $("#gate-remember").checked);
+  });
+
+  // ---------- Admin UI (only runs after the token check passed) ----------
+  function mountApp() {
   // ---------- UI helpers ----------
   function notify(msg, type = "info") {
     const n = $("#notice");
@@ -117,14 +220,11 @@
     if (state.busy) {
       s.textContent = "Đang xử lý…";
       s.className = "status";
-    } else if (!state.connected) {
-      s.textContent = n ? "Có thay đổi — cần kết nối GitHub để publish" : "Chưa kết nối (chỉ xem)";
-      s.className = n ? "status dirty" : "status";
     } else {
-      s.textContent = n ? "Có thay đổi chưa publish" : `${cfg.owner}/${cfg.repo} · ${cfg.branch}`;
+      s.textContent = n ? "Có thay đổi chưa publish" : `${repoPath} · ${REPO.branch}`;
       s.className = n ? "status dirty" : "status";
     }
-    btn.disabled = state.busy || !state.connected || n === 0;
+    btn.disabled = state.busy || n === 0;
   }
 
   function markDirty(key) {
@@ -362,10 +462,10 @@
     $$(".tabs button").forEach((x) => x.setAttribute("aria-selected", x === b));
     $$("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== b.dataset.tab));
   });
-  const showTab = (name) => $(`.tabs button[data-tab="${name}"]`).click();
 
   // ---------- Load ----------
-  function setData(json, ads) {
+  function setData({ parsed: json, ads, sha }) {
+    state.sha = sha;
     state.data = {
       studio: { ...(json && json.studio) },
       games: Array.isArray(json && json.games) ? json.games : [],
@@ -380,89 +480,18 @@
     renderStatus();
   }
 
-  async function loadLocal() {
-    const [json, ads] = await Promise.all([
-      fetch("/games.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch("/app-ads.txt", { cache: "no-cache" }).then((r) => (r.ok ? r.text() : "")).catch(() => ""),
-    ]);
-    setData(json, ads);
-  }
-
-  async function loadRemote() {
-    const [json, ads] = await Promise.all([getFile("games.json"), getFile("app-ads.txt")]);
-    state.sha.json = json && json.sha;
-    state.sha.ads = ads && ads.sha;
-    let parsed = null;
-    if (json) {
-      try { parsed = JSON.parse(json.text); } catch { throw new Error("games.json trên GitHub không phải JSON hợp lệ."); }
-    }
-    setData(parsed, ads ? ads.text : "");
-  }
-
-  async function connect() {
-    state.busy = true;
-    renderStatus();
-    try {
-      const repo = await gh("");
-      if (!repo.permissions || !repo.permissions.push)
-        throw Object.assign(new Error("no push"), { status: 403 });
-      // On a public repo any token can read, and `permissions` reflects the account, not the token.
-      // Creating an unreferenced git blob is a harmless way to prove the token itself can write.
-      await gh("/git/blobs", { method: "POST", body: JSON.stringify({ content: "", encoding: "utf-8" }) });
-      state.connected = true;
-      await loadRemote();
-      notify(`Đã kết nối <strong>${esc(cfg.owner)}/${esc(cfg.repo)}</strong> (${esc(cfg.branch)}). Dữ liệu đang được tải từ GitHub.`, "ok");
-    } catch (e) {
-      state.connected = false;
-      const msg = e.status === 401 ? esc("Token không hợp lệ hoặc đã hết hạn.")
-        : e.status === 403 ? TOKEN_PERMISSION_HELP
-        : e.status === 404 ? esc("Không tìm thấy repo, hoặc token không có quyền truy cập repo này.")
-        : esc(e.message);
-      notify(`Không kết nối được GitHub: ${msg}`, "err");
-      throw e;
-    } finally {
-      state.busy = false;
-      renderStatus();
-    }
-  }
-
-  // ---------- Settings ----------
-  const sForm = $("#settings-form");
-  sForm.owner.value = cfg.owner;
-  sForm.repo.value = cfg.repo;
-  sForm.branch.value = cfg.branch;
-  sForm.token.value = cfg.token;
-  sForm.remember.checked = cfg.remember;
-
-  sForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (state.dirty.size && !confirm("Kết nối lại sẽ tải dữ liệu từ GitHub và bỏ các thay đổi chưa publish. Tiếp tục?")) return;
-    cfg = {
-      owner: sForm.owner.value.trim(),
-      repo: sForm.repo.value.trim(),
-      branch: sForm.branch.value.trim() || "main",
-      token: sForm.token.value.trim(),
-      remember: sForm.remember.checked,
-    };
-    saveCfg();
-    try {
-      await connect();
-      showTab("games");
-    } catch {}
-  });
-
-  $("#disconnect").addEventListener("click", async () => {
-    cfg.token = "";
-    sForm.token.value = "";
-    saveCfg();
-    state.connected = false;
-    notify("Đã ngắt kết nối và xoá token khỏi trình duyệt.");
-    await loadLocal();
+  // ---------- Logout ----------
+  $("#logout").addEventListener("click", () => {
+    if (state.busy) return;
+    if (state.dirty.size && !confirm("Có thay đổi chưa publish sẽ bị mất. Vẫn đăng xuất?")) return;
+    state.dirty.clear(); // skip the beforeunload prompt, already confirmed
+    forgetToken();
+    location.reload();
   });
 
   // ---------- Publish ----------
   $("#publish").addEventListener("click", async () => {
-    if (!state.connected || !state.dirty.size) return;
+    if (state.busy || !state.dirty.size) return;
     state.busy = true;
     renderStatus();
     notify("Đang publish lên GitHub…");
@@ -490,10 +519,11 @@
       notify("✓ Đã publish! Vercel sẽ tự deploy lại, thường mất khoảng 1 phút để trang cập nhật.", "ok");
     } catch (e) {
       const msg = e.status === 409 || e.status === 422
-        ? esc("File trên GitHub đã bị thay đổi ở nơi khác. Hãy kết nối lại để tải bản mới nhất rồi sửa lại.")
-        : e.status === 403 ? `${TOKEN_PERMISSION_HELP} Sửa xong quay lại bấm <strong>Publish</strong> lần nữa — không cần tải lại trang.`
-        : esc(e.message);
+        ? esc("File trên GitHub đã bị thay đổi ở nơi khác. Hãy tải lại trang để lấy bản mới nhất rồi sửa lại.")
+        : e.status === 403 && !isRateLimit(e) && !isOrgPolicy(e) ? `${TOKEN_PERMISSION_HELP}${githubSays(e)} Sửa xong quay lại bấm <strong>Publish</strong> lần nữa — không cần tải lại trang.`
+        : explain(e);
       notify(`Publish thất bại: ${msg}`, "err");
+      if (e.status === 401) relock("Token đã hết hạn hoặc bị thu hồi. Xác nhận lại để tiếp tục — các thay đổi chưa publish vẫn được giữ.");
     } finally {
       state.busy = false;
       renderStatus();
@@ -505,13 +535,10 @@
     if (state.dirty.size) { e.preventDefault(); e.returnValue = ""; }
   });
 
+  return { setData };
+  }
+
   // ---------- Init ----------
-  (async () => {
-    if (cfg.token) {
-      try { return await connect(); } catch {}
-    } else {
-      notify('Chế độ xem. Vào tab <strong>Kết nối GitHub</strong> và nhập token để thêm/sửa game và publish.');
-    }
-    await loadLocal();
-  })();
+  const remembered = savedToken();
+  if (remembered) unlock(remembered, !!store.get(localStorage, TOKEN_KEY));
 })();

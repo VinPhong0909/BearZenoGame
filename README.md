@@ -8,17 +8,22 @@ Mở <https://www.bearzenogames.com/admin/>. Trang admin đọc và ghi trực t
 sau đó Vercel tự deploy lại (~1 phút). Không cần server.
 
 1. Tạo **fine-grained token**: <https://github.com/settings/personal-access-tokens/new>
+   - **Resource owner**: chủ của repo. Repo thuộc organization thì phải chọn organization, không chọn tài khoản cá nhân
    - Repository access: *Only select repositories* → chọn repo này
    - Repository permissions → **Contents: Read and write**
-2. Vào tab **Kết nối GitHub**, kiểm tra owner / repo / branch, dán token → *Kết nối*.
+   - Nếu token hiện *Pending*: owner duyệt tại Organization → Settings → Personal access tokens → Pending requests
+2. Dán token vào màn hình **Xác nhận token** → *Xác nhận*. Chỉ token ghi được vào repo này mới vào được.
 3. Tab **Games**: thêm, sửa, xoá, sắp xếp, chọn game nổi bật, upload icon (tự cắt vuông 512×512).
    Ô package có thể dán thẳng link Google Play.
 4. Tab **Studio**: tên, giới thiệu, link developer, email.
 5. Tab **app-ads.txt**: sửa file và tự kiểm tra định dạng / publisher ID.
 6. Bấm **Publish** — mỗi lần publish là một commit vào repo.
 
-Token chỉ lưu trên trình duyệt của bạn (chỉ giữ lại khi tick "Ghi nhớ") và chỉ gửi tới `api.github.com`.
-Ai mở được `/admin/` mà không có token thì chỉ xem được, không sửa được.
+Token chỉ lưu trên trình duyệt của bạn và chỉ gửi tới `api.github.com`. Không tick "Ghi nhớ" thì token mất khi đóng tab;
+bấm **Đăng xuất** để xoá token ngay. Repo đích cố định trong `REPO` ở đầu `admin/admin.js`.
+
+Màn hình xác nhận chạy phía trình duyệt: nó che giao diện quản trị, còn lớp bảo vệ dữ liệu thật là quyền ghi của GitHub.
+`games.json`, `app-ads.txt` và mã nguồn trang vẫn là file công khai — không đặt thông tin bí mật vào đó.
 
 ### Sửa tay (không dùng admin)
 
