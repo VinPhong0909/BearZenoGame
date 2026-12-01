@@ -28,6 +28,13 @@
       "genre": "Puzzle",
       "tagline": "🍎Sort colorful fruit chains, match baskets, and solve satisfying puzzles! 🧩",
       "icon": "assets/games/com.BearZenoGames.FruitsChainSortColor-mx4gk4wb.png"
+    },
+    {
+      "id": "com.BearZenoGames.SlimeOut",
+      "name": "Slime Out: Hole Puzzle",
+      "genre": "Puzzle",
+      "tagline": "🧩 Untangle wiggly slimes and slide each one into its matching color hole",
+      "icon": "assets/games/com.BearZenoGames.SlimeOut-mx4hu9fe.png"
     }
   ]
 }
