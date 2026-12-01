@@ -21,6 +21,13 @@
       "tagline": "✂️ Cut ropes, save clownfish, and keep sharks trapped in 100+ ocean puzzles!",
       "icon": "assets/games/com.BearZenoGames.RopeRescue-mwf6c6cs.png",
       "featured": true
+    },
+    {
+      "id": "com.BearZenoGames.FruitsChainSortColor",
+      "name": "Fruits Chain: Sort Color",
+      "genre": "Puzzle",
+      "tagline": "🍎Sort colorful fruit chains, match baskets, and solve satisfying puzzles! 🧩",
+      "icon": "assets/games/com.BearZenoGames.FruitsChainSortColor-mx4gk4wb.png"
     }
   ]
 }
