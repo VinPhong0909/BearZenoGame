@@ -15,9 +15,10 @@ sau đó Vercel tự deploy lại (~1 phút). Không cần server.
 2. Dán token vào màn hình **Xác nhận token** → *Xác nhận*. Chỉ token ghi được vào repo này mới vào được.
 3. Tab **Games**: thêm, sửa, xoá, sắp xếp, chọn game nổi bật, upload icon (tự cắt vuông 512×512).
    Ô package có thể dán thẳng link Google Play.
-4. Tab **Studio**: tên, giới thiệu, link developer, email.
-5. Tab **app-ads.txt**: sửa file và tự kiểm tra định dạng / publisher ID.
-6. Bấm **Publish** — mỗi lần publish là một commit vào repo.
+4. Tab **Privacy Policy**: thêm / sửa / xoá policy riêng cho từng game bằng Markdown (hỗ trợ nhập thẳng file `.md`, chèn mẫu Local/AdMob hoặc Cloud Save, xem trước HTML, copy link dán vào Google Play Console). Khi bấm **Publish**, admin tự lưu `policies.json`, tự sinh file HTML tĩnh `/privacy/<slug>/index.html` và tự cập nhật trang tổng hợp `/privacy-policy.html`.
+5. Tab **Studio**: tên, giới thiệu, link developer, email.
+6. Tab **app-ads.txt**: sửa file và tự kiểm tra định dạng / publisher ID.
+7. Bấm **Publish** — mỗi lần publish sẽ commit vào repo và Vercel tự deploy lại.
 
 Token chỉ lưu trên trình duyệt của bạn và chỉ gửi tới `api.github.com`. Không tick "Ghi nhớ" thì token mất khi đóng tab;
 bấm **Đăng xuất** để xoá token ngay. Repo đích cố định trong `REPO` ở đầu `admin/admin.js`.

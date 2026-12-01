@@ -24,13 +24,16 @@
 
   const state = {
     data: { studio: {}, games: [] },
+    policiesData: { siteUrl: "https://www.bearzenogames.com", policies: [] },
     ads: "",
     sha: {},
     pendingIcons: new Map(), // repo path -> dataURL, waiting to be uploaded
     iconPreview: new Map(), // repo path -> dataURL, so freshly uploaded icons show before the site redeploys
-    dirty: new Set(), // "games" | "ads"
+    deletedPolicies: new Set(), // old policy slugs to remove on publish
+    dirty: new Set(), // "games" | "policies" | "ads"
     busy: false,
     editing: -1,
+    editingPolicy: -1,
     dialogIcon: null,
   };
 
@@ -99,6 +102,19 @@
       body: JSON.stringify({ message, content: base64, branch: REPO.branch, ...(sha ? { sha } : {}) }),
     });
 
+  const deleteFile = (p, message, sha) =>
+    gh(`/contents/${encPath(p)}`, {
+      method: "DELETE",
+      body: JSON.stringify({ message, sha, branch: REPO.branch }),
+    });
+
+  async function upsertTextFile(p, text, message) {
+    const existing = await getFile(p);
+    if (existing && existing.text === text) return false;
+    await putFile(p, b64enc(text), message, existing && existing.sha);
+    return true;
+  }
+
   // ---------- Token check ----------
   const isRateLimit = (e) => e.status === 429 || (e.status === 403 && /rate limit/i.test(e.message));
 
@@ -120,12 +136,25 @@
   }
 
   async function fetchRemote() {
-    const [json, ads] = await Promise.all([getFile("games.json"), getFile("app-ads.txt")]);
+    const [json, ads, pol] = await Promise.all([
+      getFile("games.json"),
+      getFile("app-ads.txt"),
+      getFile("policies.json"),
+    ]);
     let parsed = null;
     if (json) {
       try { parsed = JSON.parse(json.text); } catch { throw new Error("games.json trên GitHub không phải JSON hợp lệ."); }
     }
-    return { parsed, ads: ads ? ads.text : "", sha: { json: json && json.sha, ads: ads && ads.sha } };
+    let parsedPolicies = null;
+    if (pol) {
+      try { parsedPolicies = JSON.parse(pol.text); } catch { throw new Error("policies.json trên GitHub không phải JSON hợp lệ."); }
+    }
+    return {
+      parsed,
+      parsedPolicies,
+      ads: ads ? ads.text : "",
+      sha: { json: json && json.sha, ads: ads && ads.sha, policies: pol && pol.sha },
+    };
   }
 
   // Organization policies (SSO, forbidden or too long-lived tokens) are only explained in GitHub's own message.
@@ -409,13 +438,307 @@
 
     if (state.editing >= 0) games[state.editing] = g;
     else games.push(g);
+    if (state.dialogIcon && state.policiesData.policies.some((p) => p.gameId === g.id)) {
+      markDirty("policies");
+    }
     dialog.close();
     markDirty("games");
     renderGames();
+    renderPolicies();
   });
 
   $("#cancel-dialog").addEventListener("click", () => dialog.close());
   $("#add-game").addEventListener("click", () => openDialog(-1));
+
+  // ---------- Policies tab ----------
+  const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+  const policyDialog = $("#policy-dialog");
+  const policyForm = $("#policy-form");
+  const policySelect = $("#policy-game-select");
+  const policyMd = $("#policy-markdown");
+  const policyPreview = $("#policy-preview");
+  let mdMode = "edit";
+
+  function policyFullUrl(slug) {
+    const base = (state.policiesData.siteUrl || "https://www.bearzenogames.com").replace(/\/+$/, "");
+    return `${base}/privacy/${slug || "..."}/`;
+  }
+
+  function findGameById(id) {
+    return state.data.games.find((g) => g.id === id);
+  }
+
+  function renderPolicies() {
+    const policies = state.policiesData.policies;
+    $("#policies-count").textContent = `(${policies.length})`;
+    const list = $("#policy-list");
+    if (!policies.length) {
+      list.innerHTML = `<li class="empty-list">Chưa có Privacy Policy nào. Bấm "+ Thêm policy" để bắt đầu.</li>`;
+      return;
+    }
+    list.innerHTML = policies
+      .map((p, i) => {
+        const g = findGameById(p.gameId);
+        const iconObj = { id: p.gameId || p.slug, name: p.title, icon: g ? g.icon : "" };
+        const modeBadge = p.hasCloudAccount
+          ? '<span class="badge">Cloud Account</span>'
+          : '<span class="badge badge-soft">Local Only</span>';
+        return `
+          <li class="game-row">
+            ${iconHtml(iconObj)}
+            <div class="info">
+              <strong>${esc(p.title)}${modeBadge}</strong>
+              <small>/privacy/${esc(p.slug)}/ · ${esc(p.lastUpdated || "—")}${p.gameId ? ` · ${esc(p.gameId)}` : ""}</small>
+            </div>
+            <div class="actions">
+              <button data-pact="up" data-i="${i}" title="Lên" aria-label="Move up" ${i === 0 ? "disabled" : ""}>↑</button>
+              <button data-pact="down" data-i="${i}" title="Xuống" aria-label="Move down" ${i === policies.length - 1 ? "disabled" : ""}>↓</button>
+              <button data-pact="copy" data-i="${i}" title="Copy link Google Play">Copy link</button>
+              <button data-pact="edit" data-i="${i}">Sửa</button>
+              <button data-pact="del" data-i="${i}" class="danger">Xoá</button>
+            </div>
+          </li>`;
+      })
+      .join("");
+    wireIconFallback(list);
+  }
+
+  $("#policy-list").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-pact]");
+    if (!b) return;
+    const i = +b.dataset.i;
+    const policies = state.policiesData.policies;
+    const act = b.dataset.pact;
+    if (act === "up" && i > 0) [policies[i - 1], policies[i]] = [policies[i], policies[i - 1]];
+    else if (act === "down" && i < policies.length - 1) [policies[i + 1], policies[i]] = [policies[i], policies[i + 1]];
+    else if (act === "copy") {
+      const url = policyFullUrl(policies[i].slug);
+      try {
+        await navigator.clipboard.writeText(url);
+        const prev = b.textContent;
+        b.textContent = "Đã copy!";
+        setTimeout(() => (b.textContent = prev), 1400);
+      } catch {
+        prompt("Copy URL Privacy Policy:", url);
+      }
+      return;
+    } else if (act === "edit") return openPolicyDialog(i);
+    else if (act === "del") {
+      if (!confirm(`Xoá policy của "${policies[i].title}"? (Trang /privacy/${policies[i].slug}/ sẽ bị xoá sau khi Publish)`)) return;
+      state.deletedPolicies.add(policies[i].slug);
+      policies.splice(i, 1);
+    } else return;
+    markDirty("policies");
+    renderPolicies();
+  });
+
+  function showPolicyError(msg) {
+    const el = $("#policy-form-error");
+    el.textContent = msg;
+    el.hidden = !msg;
+  }
+
+  function updateSlugPreview() {
+    const slug = policyForm.slug.value.trim();
+    $("#policy-url-preview").textContent = policyFullUrl(slug);
+  }
+
+  function setMdMode(mode) {
+    mdMode = mode;
+    $$("[data-md-mode]").forEach((btn) => btn.setAttribute("aria-pressed", String(btn.dataset.mdMode === mode)));
+    policyMd.hidden = mode !== "edit";
+    policyPreview.hidden = mode !== "preview";
+    if (mode === "preview") {
+      const { sectionsHtml, tocItems } = window.PolicyGen.parseMarkdown(policyMd.value);
+      const tocList = tocItems.length
+        ? `<div class="policy-preview-toc"><strong>Mục lục tự động (${tocItems.length} mục):</strong>${tocItems.map((t) => esc(t.text)).join(" · ")}</div>`
+        : "";
+      policyPreview.innerHTML = tocList + (sectionsHtml || '<p class="muted">Chưa có nội dung Markdown.</p>');
+    }
+  }
+
+  function populateGameSelect(selectedId) {
+    const opts = ['<option value="">— Chọn game để tự điền thông tin —</option>'];
+    for (const g of state.data.games) {
+      opts.push(`<option value="${esc(g.id)}"${g.id === selectedId ? " selected" : ""}>${esc(g.name)} (${esc(g.id)})</option>`);
+    }
+    policySelect.innerHTML = opts.join("");
+  }
+
+  function openPolicyDialog(i) {
+    state.editingPolicy = i;
+    const today = window.PolicyGen.formatToday();
+    const defaultEmail = (state.data.studio.email || "softbears.game@gmail.com").toLowerCase();
+    const p = i >= 0
+      ? state.policiesData.policies[i]
+      : {
+          slug: "",
+          gameId: "",
+          title: "",
+          lead: "",
+          summary: "",
+          tags: [],
+          effectiveDate: today,
+          lastUpdated: today,
+          contactEmail: defaultEmail,
+          hasCloudAccount: false,
+          markdown: "",
+        };
+    $("#policy-dialog-title").textContent = i >= 0 ? `Sửa Policy: ${p.title}` : "Thêm Privacy Policy mới";
+    policyForm.reset();
+    populateGameSelect(p.gameId || "");
+    policyForm.gameId.value = p.gameId || "";
+    policyForm.title.value = p.title || "";
+    policyForm.slug.value = p.slug || "";
+    policyForm.effectiveDate.value = p.effectiveDate || "";
+    policyForm.lastUpdated.value = p.lastUpdated || "";
+    policyForm.contactEmail.value = p.contactEmail || defaultEmail;
+    policyForm.tags.value = Array.isArray(p.tags) ? p.tags.join(", ") : "";
+    policyForm.hasCloudAccount.checked = !!p.hasCloudAccount;
+    policyForm.summary.value = p.summary || "";
+    policyForm.markdown.value = p.markdown || "";
+    showPolicyError("");
+    updateSlugPreview();
+    setMdMode("edit");
+    policyDialog.showModal();
+  }
+
+  policySelect.addEventListener("change", () => {
+    const g = findGameById(policySelect.value);
+    if (!g) return;
+    policyForm.gameId.value = g.id;
+    if (!policyForm.title.value.trim() || state.editingPolicy < 0) policyForm.title.value = g.name;
+    if (!policyForm.slug.value.trim()) {
+      const shortSlug = window.PolicyGen.slugify(g.name);
+      policyForm.slug.value = shortSlug;
+      updateSlugPreview();
+    }
+  });
+
+  policyForm.slug.addEventListener("input", updateSlugPreview);
+  policyForm.title.addEventListener("input", () => {
+    if (state.editingPolicy < 0 && !policyForm.slug.dataset.manual) {
+      policyForm.slug.value = window.PolicyGen.slugify(policyForm.title.value);
+      updateSlugPreview();
+    }
+  });
+  policyForm.slug.addEventListener("keydown", () => { policyForm.slug.dataset.manual = "1"; });
+
+  $("#policy-today").addEventListener("click", () => {
+    const today = window.PolicyGen.formatToday();
+    policyForm.lastUpdated.value = today;
+    if (!policyForm.effectiveDate.value.trim()) policyForm.effectiveDate.value = today;
+  });
+
+  $$("[data-md-mode]").forEach((btn) =>
+    btn.addEventListener("click", () => setMdMode(btn.dataset.mdMode))
+  );
+
+  function applyTemplate(kind) {
+    if (policyMd.value.trim() && !confirm("Thay thế nội dung Markdown hiện tại bằng mẫu này?")) return;
+    policyMd.value = window.PolicyGen.buildTemplate(kind, {
+      studioName: state.data.studio.name || "BearZeno Games",
+      title: policyForm.title.value.trim() || "Game Name",
+      gameId: policyForm.gameId.value.trim() || "com.BearZenoGames.NewGame",
+      email: policyForm.contactEmail.value.trim() || (state.data.studio.email || "softbears.game@gmail.com").toLowerCase(),
+    });
+    if (kind === "cloud") {
+      policyForm.hasCloudAccount.checked = true;
+      if (!policyForm.tags.value.trim()) policyForm.tags.value = "Unity Auth, Unity Cloud Save, AdMob";
+    } else {
+      policyForm.hasCloudAccount.checked = false;
+      if (!policyForm.tags.value.trim()) policyForm.tags.value = "No Account, Local Save, AdMob & UMP, GameAnalytics";
+    }
+    setMdMode("edit");
+  }
+  $("#tpl-local").addEventListener("click", () => applyTemplate("local"));
+  $("#tpl-cloud").addEventListener("click", () => applyTemplate("cloud"));
+
+  $("#policy-import-md").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const info = window.PolicyGen.parseImportedMarkdown(text);
+      if (info.title && !policyForm.title.value.trim()) policyForm.title.value = info.title;
+      if (info.gameId && !policyForm.gameId.value.trim()) {
+        policyForm.gameId.value = info.gameId;
+        populateGameSelect(info.gameId);
+      }
+      if (!policyForm.slug.value.trim() && (policyForm.title.value.trim() || info.title)) {
+        policyForm.slug.value = window.PolicyGen.slugify(policyForm.title.value.trim() || info.title);
+        updateSlugPreview();
+      }
+      if (info.effectiveDate) policyForm.effectiveDate.value = info.effectiveDate;
+      if (info.lastUpdated) policyForm.lastUpdated.value = info.lastUpdated;
+      if (info.contactEmail) policyForm.contactEmail.value = info.contactEmail;
+      policyMd.value = info.markdown;
+      setMdMode("edit");
+    } catch (err) {
+      showPolicyError("Không đọc được file Markdown: " + err.message);
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  policyForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const policies = state.policiesData.policies;
+    const slug = policyForm.slug.value.trim().toLowerCase();
+    const title = policyForm.title.value.trim();
+    const gameId = parsePkg(policyForm.gameId.value);
+    const markdown = policyForm.markdown.value.trim();
+
+    if (!title) return showPolicyError("Tên hiển thị không được để trống.");
+    if (!SLUG_RE.test(slug)) return showPolicyError("Slug chỉ được gồm chữ thường, số và dấu gạch ngang (ví dụ: rope-rescue).");
+    if (gameId && !PKG_RE.test(gameId)) return showPolicyError("Package ID không hợp lệ (ví dụ: com.BearZenoGames.NewGame).");
+    if (!markdown) return showPolicyError("Nội dung Markdown không được để trống.");
+
+    const dup = policies.findIndex((p) => p.slug === slug);
+    if (dup >= 0 && dup !== state.editingPolicy) return showPolicyError(`Slug "${slug}" đã được dùng cho game khác.`);
+
+    const prev = state.editingPolicy >= 0 ? policies[state.editingPolicy] : null;
+    if (prev && prev.slug !== slug) state.deletedPolicies.add(prev.slug);
+    state.deletedPolicies.delete(slug);
+
+    const tags = policyForm.tags.value
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const summary = policyForm.summary.value.trim();
+    const studioName = state.data.studio.name || "BearZeno Games";
+
+    const entry = {
+      slug,
+      gameId,
+      title,
+      lead: (prev && prev.title === title && prev.lead) || `How ${studioName} handles information when you play ${title}.`,
+      summary,
+      tags,
+      effectiveDate: policyForm.effectiveDate.value.trim(),
+      lastUpdated: policyForm.lastUpdated.value.trim() || window.PolicyGen.formatToday(),
+      contactEmail: policyForm.contactEmail.value.trim(),
+      hasCloudAccount: policyForm.hasCloudAccount.checked,
+      markdown,
+    };
+
+    if (state.editingPolicy >= 0) policies[state.editingPolicy] = entry;
+    else policies.push(entry);
+
+    delete policyForm.slug.dataset.manual;
+    policyDialog.close();
+    markDirty("policies");
+    renderPolicies();
+  });
+
+  $("#cancel-policy-dialog").addEventListener("click", () => {
+    delete policyForm.slug.dataset.manual;
+    policyDialog.close();
+  });
+  $("#add-policy").addEventListener("click", () => {
+    delete policyForm.slug.dataset.manual;
+    openPolicyDialog(-1);
+  });
 
   // ---------- Studio tab ----------
   const studioForm = $("#studio-form");
@@ -427,6 +750,9 @@
     if (!e.target.name) return;
     state.data.studio[e.target.name] = e.target.value.trim();
     markDirty("games");
+    if ((e.target.name === "name" || e.target.name === "email") && state.policiesData.policies.length) {
+      markDirty("policies");
+    }
   });
   studioForm.addEventListener("submit", (e) => e.preventDefault());
 
@@ -464,17 +790,23 @@
   });
 
   // ---------- Load ----------
-  function setData({ parsed: json, ads, sha }) {
+  function setData({ parsed: json, parsedPolicies, ads, sha }) {
     state.sha = sha;
     state.data = {
       studio: { ...(json && json.studio) },
       games: Array.isArray(json && json.games) ? json.games : [],
     };
+    state.policiesData = {
+      siteUrl: (parsedPolicies && parsedPolicies.siteUrl) || "https://www.bearzenogames.com",
+      policies: Array.isArray(parsedPolicies && parsedPolicies.policies) ? parsedPolicies.policies : [],
+    };
     state.ads = ads || "";
     state.pendingIcons.clear();
+    state.deletedPolicies.clear();
     state.dirty.clear();
     adsText.value = state.ads;
     renderGames();
+    renderPolicies();
     renderStudio();
     checkAds();
     renderStatus();
@@ -510,6 +842,35 @@
         state.sha.json = r.content.sha;
         state.dirty.delete("games");
       }
+      if (state.dirty.has("policies")) {
+        const policies = state.policiesData.policies;
+        const body = JSON.stringify(state.policiesData, null, 2) + "\n";
+        const r = await putFile("policies.json", b64enc(body), "Admin: update policies.json", state.sha.policies);
+        state.sha.policies = r.content.sha;
+
+        // Generate/update each game's static HTML policy page (skips unchanged files)
+        for (const p of policies) {
+          const html = window.PolicyGen.renderPolicyPage(p, policies, state.data.studio, state.data.games);
+          await upsertTextFile(`privacy/${p.slug}/index.html`, html, `Admin: update privacy policy (${p.slug})`);
+        }
+
+        // Remove static HTML pages for deleted or renamed policy slugs
+        const activeSlugs = new Set(policies.map((p) => p.slug));
+        for (const oldSlug of [...state.deletedPolicies]) {
+          if (!activeSlugs.has(oldSlug)) {
+            const oldPath = `privacy/${oldSlug}/index.html`;
+            const existing = await getFile(oldPath);
+            if (existing) await deleteFile(oldPath, `Admin: remove privacy policy (${oldSlug})`, existing.sha);
+          }
+          state.deletedPolicies.delete(oldSlug);
+        }
+
+        // Regenerate studio Privacy Policy hub page
+        const hubHtml = window.PolicyGen.renderPolicyHub(policies, state.data.studio, state.data.games);
+        await upsertTextFile("privacy-policy.html", hubHtml, "Admin: update privacy-policy.html hub");
+
+        state.dirty.delete("policies");
+      }
       if (state.dirty.has("ads")) {
         const text = state.ads.endsWith("\n") ? state.ads : state.ads + "\n";
         const r = await putFile("app-ads.txt", b64enc(text), "Admin: update app-ads.txt", state.sha.ads);
@@ -528,6 +889,7 @@
       state.busy = false;
       renderStatus();
       renderGames();
+      renderPolicies();
     }
   });
 

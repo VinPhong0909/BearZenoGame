@@ -10,6 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/policy.css" />
   <link rel="stylesheet" href="/admin/admin.css" />
 </head>
 <body>
@@ -47,6 +48,7 @@
 
     <nav class="tabs" role="tablist">
       <button role="tab" data-tab="games" aria-selected="true">Games</button>
+      <button role="tab" data-tab="policies" aria-selected="false">Privacy Policy</button>
       <button role="tab" data-tab="studio" aria-selected="false">Studio</button>
       <button role="tab" data-tab="ads" aria-selected="false">app-ads.txt</button>
     </nav>
@@ -57,6 +59,17 @@
         <button id="add-game" class="btn btn-primary">+ Thêm game</button>
       </div>
       <ul id="game-list" class="game-list"></ul>
+    </section>
+
+    <section data-panel="policies" hidden>
+      <div class="panel-head">
+        <h2>Privacy Policy <span id="policies-count" class="muted"></span></h2>
+        <button id="add-policy" class="btn btn-primary">+ Thêm policy</button>
+      </div>
+      <p class="muted panel-note">
+        Mỗi game có trang policy HTML tĩnh riêng tại <code>/privacy/&lt;slug&gt;/</code> (tương thích Google Play crawler) và tự cập nhật trang tổng hợp <a href="/privacy-policy.html" target="_blank" rel="noopener">/privacy-policy.html</a> khi bấm <strong>Publish</strong>.
+      </p>
+      <ul id="policy-list" class="game-list"></ul>
     </section>
 
     <section data-panel="studio" hidden>
@@ -103,9 +116,88 @@
       </div>
     </form>
   </dialog>
+
+  <dialog id="policy-dialog" class="dialog-wide">
+    <form id="policy-form" class="form">
+      <div class="panel-head">
+        <h2 id="policy-dialog-title">Thêm Privacy Policy</h2>
+        <div class="md-quick-actions">
+          <label class="mini file-btn">Nhập file .md<input id="policy-import-md" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden /></label>
+          <button class="mini" type="button" id="tpl-local">Mẫu Local/AdMob</button>
+          <button class="mini" type="button" id="tpl-cloud">Mẫu Cloud Save</button>
+        </div>
+      </div>
+
+      <div class="row-2">
+        <label>Chọn game từ danh sách (tuỳ chọn)
+          <select id="policy-game-select"></select>
+        </label>
+        <label>Package ID
+          <input name="gameId" placeholder="com.BearZenoGames.NewGame" />
+        </label>
+      </div>
+
+      <div class="row-2">
+        <label>Tên hiển thị trên trang Policy
+          <input name="title" required placeholder="Ví dụ: Fin & Freedom: Rope Rescue" />
+        </label>
+        <label>URL slug (chữ thường, gạch ngang)
+          <input name="slug" required placeholder="rope-rescue" spellcheck="false" />
+          <small class="slug-preview">URL: <code id="policy-url-preview">https://www.bearzenogames.com/privacy/.../</code></small>
+        </label>
+      </div>
+
+      <div class="row-3">
+        <label>Effective Date
+          <input name="effectiveDate" placeholder="December 1, 2026" />
+        </label>
+        <label>Last Updated
+          <div class="inline-input">
+            <input name="lastUpdated" placeholder="December 1, 2026" />
+            <button class="mini" type="button" id="policy-today" title="Đặt ngày hôm nay">Hôm nay</button>
+          </div>
+        </label>
+        <label>Email liên hệ
+          <input name="contactEmail" type="email" placeholder="softbears.game@gmail.com" />
+        </label>
+      </div>
+
+      <div class="row-2">
+        <label>Tags SDK (cách nhau bởi dấu phẩy)
+          <input name="tags" placeholder="No Account, Local Save, AdMob & UMP, GameAnalytics" />
+        </label>
+        <label class="check featured-check">
+          <input name="hasCloudAccount" type="checkbox" /> Có tài khoản / Cloud Save (hiện mục xoá tài khoản)
+        </label>
+      </div>
+
+      <label>Mô tả ngắn (hiện ở đầu trang &amp; trang tổng hợp)
+        <input name="summary" placeholder="Ad-supported puzzle game with local save, Google AdMob..." />
+      </label>
+
+      <div class="md-editor">
+        <div class="md-bar">
+          <div class="md-tabs" role="tablist">
+            <button type="button" class="mini" data-md-mode="edit" aria-pressed="true">Soạn thảo (Markdown)</button>
+            <button type="button" class="mini" data-md-mode="preview" aria-pressed="false">Xem trước (HTML)</button>
+          </div>
+          <small class="muted">Dùng <code>##</code> cho mục lớn (tự tạo mục lục), <code>###</code> cho mục con.</small>
+        </div>
+        <textarea name="markdown" id="policy-markdown" class="code policy-md" rows="14" required spellcheck="false" placeholder="## 1. Summary of Data Practices&#10;&#10;- **No Account Required:** ..."></textarea>
+        <div id="policy-preview" class="policy-preview policy" hidden></div>
+      </div>
+
+      <p id="policy-form-error" class="error" hidden></p>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Lưu policy</button>
+        <button class="btn btn-ghost" type="button" id="cancel-policy-dialog">Huỷ</button>
+      </div>
+    </form>
+  </dialog>
   </div>
   </template>
 
+  <script src="/admin/policy-gen.js"></script>
   <script src="/admin/admin.js"></script>
 </body>
 </html>

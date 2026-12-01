@@ -1,15 +1,28 @@
 (async function () {
   let data = {};
+  let policiesData = {};
   try {
-    data = await fetch("games.json", { cache: "no-cache" }).then((r) => r.json());
+    const [gRes, pRes] = await Promise.all([
+      fetch("games.json", { cache: "no-cache" }),
+      fetch("policies.json", { cache: "no-cache" }).catch(() => null),
+    ]);
+    if (gRes && gRes.ok) data = await gRes.json();
+    if (pRes && pRes.ok) policiesData = await pRes.json();
   } catch (e) {
-    console.error("Could not load games.json", e);
+    console.error("Could not load site data", e);
   }
   const studio = data.studio || {};
   const games = data.games || [];
+  const policyByGameId = new Map(
+    (policiesData.policies || [])
+      .filter((p) => p.gameId && p.slug)
+      .map((p) => [p.gameId, `privacy/${encodeURIComponent(p.slug)}/`])
+  );
 
   const playUrl = (id) =>
     "https://play.google.com/store/apps/details?id=" + encodeURIComponent(id);
+
+  const policyUrl = (g) => g.policyUrl || policyByGameId.get(g.id) || "privacy-policy.html";
 
   const esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -111,7 +124,10 @@
             <p class="genre">${esc(g.genre)}</p>
             <p class="tagline">${esc(g.tagline)}</p>
           </div>
-          ${playBadge(g.id, "Google Play")}
+          <div class="card-actions">
+            ${playBadge(g.id, "Google Play")}
+            <a class="card-policy" href="${esc(policyUrl(g))}">Privacy Policy</a>
+          </div>
         </article>`)
       .join("");
   }
