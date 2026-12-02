@@ -35,6 +35,13 @@
       "genre": "Puzzle",
       "tagline": "🧩 Untangle wiggly slimes and slide each one into its matching color hole",
       "icon": "assets/games/com.BearZenoGames.SlimeOut-mx4hu9fe.png"
+    },
+    {
+      "id": "com.BearZenoGames.CannonShooterBlockBlast",
+      "name": "Cannon Shooter: Block Blast",
+      "genre": "Puzzle",
+      "tagline": "💥 Lock, load, and sort your way to victory in Cannon Shooter: Block Blast!",
+      "icon": "assets/games/com.BearZenoGames.CannonShooterBlockBlast-mx5x67zr.png"
     }
   ]
 }
