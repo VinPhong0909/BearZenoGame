@@ -19,15 +19,15 @@
       "name": "Fin & Freedom: Rope Rescue",
       "genre": "Puzzle",
       "tagline": "✂️ Cut ropes, save clownfish, and keep sharks trapped in 100+ ocean puzzles!",
-      "icon": "assets/games/com.BearZenoGames.RopeRescue-mwf6c6cs.png",
-      "featured": true
+      "icon": "assets/games/com.BearZenoGames.RopeRescue-mwf6c6cs.png"
     },
     {
       "id": "com.BearZenoGames.FruitsChainSortColor",
       "name": "Fruits Chain: Sort Color",
       "genre": "Puzzle",
       "tagline": "🍎Sort colorful fruit chains, match baskets, and solve satisfying puzzles! 🧩",
-      "icon": "assets/games/com.BearZenoGames.FruitsChainSortColor-mx4gk4wb.png"
+      "icon": "assets/games/com.BearZenoGames.FruitsChainSortColor-mx4gk4wb.png",
+      "featured": true
     },
     {
       "id": "com.BearZenoGames.SlimeOut",
